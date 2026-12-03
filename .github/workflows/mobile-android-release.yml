@@ -434,7 +434,7 @@ jobs:
 
   submit:
     needs: [prepare, build]
-    if: always() && needs.prepare.result == 'success' && needs.prepare.outputs.has_submit == 'true'
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' && needs.prepare.outputs.has_submit == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
