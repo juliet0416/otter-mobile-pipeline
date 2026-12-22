@@ -60,6 +60,11 @@ on:
         required: true
         default: true
         type: boolean
+      android_architectures:
+        description: 'Optional ABI override (default: arm64-v8a for APK, arm64-v8a,armeabi-v7a for AAB)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -80,6 +85,7 @@ env:
   MOBILE_BUILD_NUMBER_OFFSET: ${{ github.event.client_payload.build_number_offset || inputs.build_number_offset || '0' }}
   MOBILE_RELEASE_ITEMS: ${{ toJson(github.event.client_payload.items) }}
   CLEAR_CACHE: ${{ github.event.client_payload.clear_cache || inputs.clear_cache }}
+  ANDROID_ARCHITECTURES_OVERRIDE: ${{ github.event.client_payload.android_architectures || inputs.android_architectures || '' }}
   SUBMIT_TO_STORE: ${{ github.event.client_payload.submit || inputs.submit }}
   UPLOAD_PRIVATE_RELEASE: ${{ github.event.client_payload.upload_private_release || inputs.upload_private_release }}
   FEISHU_RELEASE_WEBHOOK_URL: ${{ vars.FEISHU_RELEASE_WEBHOOK_URL || secrets.FEISHU_RELEASE_WEBHOOK_URL }}
@@ -164,6 +170,16 @@ jobs:
           token: ${{ secrets.SOURCE_REPO_PAT }}
           path: source
 
+      - name: Restore Bun download cache
+        if: needs.prepare.outputs.clear_cache != 'true'
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-download-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ota/toolchain.json') }}-${{ hashFiles('source/bun.lock') }}
+          restore-keys: |
+            bun-download-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ota/toolchain.json') }}-
+
       - name: Prepare shared mobile dependencies
         uses: ./.github/actions/prepare-mobile
         with:
@@ -196,6 +212,59 @@ jobs:
         with:
           # The retired SDK tools package is no longer available from sdkmanager.
           packages: platform-tools
+
+      - name: Resolve Android build acceleration config
+        id: android-accel
+        env:
+          ARTIFACT_TYPE: ${{ matrix.release.artifact_type }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_ARCHITECTURES_OVERRIDE:-}" ]; then
+            abis="$ANDROID_ARCHITECTURES_OVERRIDE"
+          elif [ "$ARTIFACT_TYPE" = "aab" ]; then
+            abis="arm64-v8a,armeabi-v7a"
+          else
+            abis="arm64-v8a"
+          fi
+          [[ "$abis" =~ ^[a-z0-9_,-]+$ ]] || { echo "Invalid android_architectures: $abis" >&2; exit 1; }
+          metro_dir=$(node -p "require('path').join(require('os').tmpdir(), 'metro-cache')")
+          mkdir -p "$metro_dir" "$HOME/.cache/ccache"
+          echo "abis=$abis" >> "$GITHUB_OUTPUT"
+          echo "metro_dir=$metro_dir" >> "$GITHUB_OUTPUT"
+          echo "[android-accel] artifact_type=$ARTIFACT_TYPE abis=$abis"
+
+      - name: Setup ccache for Android NDK
+        id: ccache
+        run: |
+          set -euo pipefail
+          if ! command -v ccache >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ccache
+          fi
+          ccache_bin=$(command -v ccache)
+          echo "bin=$ccache_bin" >> "$GITHUB_OUTPUT"
+          ccache --version | head -n 1
+
+      - name: Cache Android NDK ccache
+        if: needs.prepare.outputs.clear_cache != 'true'
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: android-ccache-v1-${{ runner.os }}-${{ steps.android-accel.outputs.abis }}-${{ hashFiles('source/bun.lock', 'source/apps/mobile/modules/**', 'source/apps/mobile/plugins/**') }}
+          restore-keys: |
+            android-ccache-v1-${{ runner.os }}-${{ steps.android-accel.outputs.abis }}-${{ hashFiles('source/bun.lock') }}-
+            android-ccache-v1-${{ runner.os }}-${{ steps.android-accel.outputs.abis }}-
+
+      - name: Cache Metro transform cache
+        if: needs.prepare.outputs.clear_cache != 'true'
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.android-accel.outputs.metro_dir }}
+          key: metro-cache-v1-${{ runner.os }}-android-${{ hashFiles('source/bun.lock', 'source/apps/mobile/metro.config.js', 'source/apps/mobile/babel.config.js') }}
+          restore-keys: |
+            metro-cache-v1-${{ runner.os }}-android-
 
       - name: Restore Android signing and Firebase files
         shell: bash
@@ -273,7 +342,25 @@ jobs:
           ORG_GRADLE_PROJECT_CI_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ORG_GRADLE_PROJECT_CI_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ORG_GRADLE_PROJECT_CI_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: ./gradlew ${{ matrix.release.gradle_task }} --no-daemon --stacktrace
+          CI_ANDROID_CCACHE: '1'
+          CI_CCACHE_BIN: ${{ steps.ccache.outputs.bin }}
+          CCACHE_MAXSIZE: 1.5G
+          CCACHE_COMPILERCHECK: content
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: 'true'
+          ANDROID_ARCHITECTURES: ${{ steps.android-accel.outputs.abis }}
+        run: |
+          set -euo pipefail
+          export CCACHE_DIR="$HOME/.cache/ccache"
+          ccache --zero-stats || true
+          ./gradlew ${{ matrix.release.gradle_task }} \
+            --init-script "$GITHUB_WORKSPACE/scripts/ci/gradle-speed.init.gradle" \
+            --no-daemon --stacktrace --build-cache --parallel \
+            -Dorg.gradle.jvmargs="-Xmx6144m -XX:MaxMetaspaceSize=1536m -XX:+UseParallelGC -Dfile.encoding=UTF-8" \
+            -Pkotlin.daemon.jvmargs="-Xmx2048m -XX:MaxMetaspaceSize=512m" \
+            -PreactNativeArchitectures="$ANDROID_ARCHITECTURES" \
+            -x lintVitalRelease -x lintVitalAnalyzeRelease
+          ccache --show-stats || true
 
       - name: Collect Android artifact
         id: collect

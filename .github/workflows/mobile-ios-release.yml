@@ -42,9 +42,9 @@ on:
         default: true
         type: boolean
       what_to_test:
-        description: 'TestFlight What to Test notes'
+        description: 'TestFlight What to Test notes (leave empty to finish immediately after upload without waiting for Apple processing)'
         required: false
-        default: 'Mobile app build'
+        default: ''
 
 permissions:
   contents: read
@@ -65,7 +65,7 @@ env:
   CLEAR_CACHE: ${{ github.event.client_payload.clear_cache || inputs.clear_cache }}
   SUBMIT_TO_STORE: ${{ github.event.client_payload.submit || inputs.submit }}
   UPLOAD_PRIVATE_RELEASE: ${{ github.event.client_payload.upload_private_release || inputs.upload_private_release }}
-  IOS_TESTFLIGHT_CHANGELOG: ${{ github.event.client_payload.what_to_test || inputs.what_to_test || 'Mobile app build' }}
+  IOS_TESTFLIGHT_CHANGELOG: ${{ github.event.client_payload.what_to_test || inputs.what_to_test || '' }}
   FEISHU_RELEASE_WEBHOOK_URL: ${{ vars.FEISHU_RELEASE_WEBHOOK_URL || secrets.FEISHU_RELEASE_WEBHOOK_URL }}
   FEISHU_RELEASE_WEBHOOK_SECRET: ${{ secrets.FEISHU_RELEASE_WEBHOOK_SECRET || vars.FEISHU_RELEASE_WEBHOOK_SECRET }}
 
@@ -131,6 +131,16 @@ jobs:
           token: ${{ secrets.SOURCE_REPO_PAT }}
           path: source
 
+      - name: Restore Bun download cache
+        if: needs.prepare.outputs.clear_cache != 'true'
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-download-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ota/toolchain.json') }}-${{ hashFiles('source/bun.lock') }}
+          restore-keys: |
+            bun-download-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ota/toolchain.json') }}-
+
       - name: Prepare shared mobile dependencies
         uses: ./.github/actions/prepare-mobile
         with:
@@ -153,23 +163,25 @@ jobs:
           xcodebuild -version
           swift --version
 
-      - name: Resolve iOS cache keys
+      - name: Resolve iOS cache metadata
         id: ios-cache
         shell: bash
         run: |
           set -euo pipefail
           xcode_fingerprint="$(xcodebuild -version | tr '\n' ' ' | sed 's/[[:space:]]\+/ /g')"
           xcode_hash="$(printf '%s' "$xcode_fingerprint" | shasum -a 256 | cut -d ' ' -f1)"
+          metro_dir="$(node -p "require('path').join(require('os').tmpdir(), 'metro-cache')")"
+          mkdir -p "$HOME/Library/Caches/CocoaPods" "$HOME/.cache/ccache" "$metro_dir"
           echo "xcode_hash=$xcode_hash" >> "$GITHUB_OUTPUT"
-          echo "run_suffix=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+          echo "metro_dir=$metro_dir" >> "$GITHUB_OUTPUT"
 
-      - name: Prepare iOS cache directories
+      - name: Setup ccache for Xcode
         run: |
-          mkdir -p \
-            "$HOME/.bun/install/cache" \
-            "$HOME/Library/Caches/CocoaPods" \
-            "$HOME/Library/Caches/org.swift.swiftpm" \
-            "$RUNNER_TEMP/ios-derived-data/SourcePackages"
+          set -euo pipefail
+          if ! command -v ccache >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache
+          fi
+          ccache --version | head -n 1
 
       - name: Validate Expo iOS toolchain
         working-directory: source/apps/mobile
@@ -211,18 +223,17 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: bunx expo prebuild --platform ios --clean --no-install
 
-      - name: Restore CocoaPods cache
+      - name: Cache CocoaPods
         if: needs.prepare.outputs.clear_cache != 'true'
         continue-on-error: true
-        uses: actions/cache/restore@v4
+        uses: actions/cache@v4
         with:
           path: |
             ~/Library/Caches/CocoaPods
             source/apps/mobile/ios/Pods
-          key: ios-pods-${{ runner.os }}-${{ hashFiles('source/bun.lock', 'source/apps/mobile/ios/Podfile') }}-${{ steps.ios-cache.outputs.run_suffix }}
+          key: ios-pods-v2-${{ runner.os }}-${{ hashFiles('source/bun.lock', 'source/apps/mobile/ios/Podfile') }}
           restore-keys: |
-            ios-pods-${{ runner.os }}-${{ hashFiles('source/bun.lock', 'source/apps/mobile/ios/Podfile') }}-
-            ios-pods-${{ runner.os }}-
+            ios-pods-v2-${{ runner.os }}-
 
       - name: Update iOS native version
         working-directory: source/apps/mobile
@@ -300,41 +311,30 @@ jobs:
 
       - name: Install CocoaPods dependencies
         working-directory: source/apps/mobile/ios
+        env:
+          USE_CCACHE: '1'
         run: pod install
 
-      - name: Save CocoaPods cache
-        if: always()
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/Library/Caches/CocoaPods
-            source/apps/mobile/ios/Pods
-          key: ios-pods-${{ runner.os }}-${{ hashFiles('source/bun.lock', 'source/apps/mobile/ios/Podfile') }}-${{ steps.ios-cache.outputs.run_suffix }}
-
-      - name: Restore SwiftPM cache
+      - name: Cache Xcode ccache
         if: needs.prepare.outputs.clear_cache != 'true'
         continue-on-error: true
-        uses: actions/cache/restore@v4
+        uses: actions/cache@v4
         with:
-          path: |
-            ~/Library/Caches/org.swift.swiftpm
-            ${{ runner.temp }}/ios-derived-data/SourcePackages
-          key: ios-spm-${{ runner.os }}-${{ steps.ios-cache.outputs.xcode_hash }}-${{ hashFiles('source/apps/mobile/ios/Podfile.lock') }}-${{ steps.ios-cache.outputs.run_suffix }}
+          path: ~/.cache/ccache
+          key: ios-ccache-v1-${{ runner.os }}-${{ steps.ios-cache.outputs.xcode_hash }}-${{ hashFiles('source/bun.lock', 'source/apps/mobile/ios/Podfile.lock', 'source/apps/mobile/modules/**', 'source/apps/mobile/plugins/**') }}
           restore-keys: |
-            ios-spm-${{ runner.os }}-${{ steps.ios-cache.outputs.xcode_hash }}-${{ hashFiles('source/apps/mobile/ios/Podfile.lock') }}-
-            ios-spm-${{ runner.os }}-${{ steps.ios-cache.outputs.xcode_hash }}-
+            ios-ccache-v1-${{ runner.os }}-${{ steps.ios-cache.outputs.xcode_hash }}-${{ hashFiles('source/bun.lock', 'source/apps/mobile/ios/Podfile.lock') }}-
+            ios-ccache-v1-${{ runner.os }}-${{ steps.ios-cache.outputs.xcode_hash }}-
 
-      - name: Restore Xcode DerivedData cache
+      - name: Cache Metro transform cache
         if: needs.prepare.outputs.clear_cache != 'true'
         continue-on-error: true
-        uses: actions/cache/restore@v4
+        uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/ios-derived-data
-          key: ios-derived-data-${{ runner.os }}-${{ steps.ios-cache.outputs.xcode_hash }}-${{ hashFiles('source/bun.lock', 'source/apps/mobile/ios/Podfile.lock') }}-${{ steps.ios-cache.outputs.run_suffix }}
+          path: ${{ steps.ios-cache.outputs.metro_dir }}
+          key: metro-cache-v1-${{ runner.os }}-ios-${{ hashFiles('source/bun.lock', 'source/apps/mobile/metro.config.js', 'source/apps/mobile/babel.config.js') }}
           restore-keys: |
-            ios-derived-data-${{ runner.os }}-${{ steps.ios-cache.outputs.xcode_hash }}-${{ hashFiles('source/bun.lock', 'source/apps/mobile/ios/Podfile.lock') }}-
-            ios-derived-data-${{ runner.os }}-${{ steps.ios-cache.outputs.xcode_hash }}-
+            metro-cache-v1-${{ runner.os }}-ios-
 
       - name: Capture OTA runtime before compilation
         if: env.OTTERMIND_OTA_ENABLED == '1'
@@ -344,6 +344,10 @@ jobs:
 
       - name: Build signed IPA
         env:
+          CCACHE_MAXSIZE: 1.5G
+          CCACHE_COMPILERCHECK: content
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_NOHASHDIR: 'true'
           MOBILE_APP_ROOT: ${{ github.workspace }}/source/apps/mobile
           IOS_OUTPUT_DIR: ${{ github.workspace }}/.private/artifacts
           IOS_BUILD_LOG_DIR: ${{ runner.temp }}/gym-logs
@@ -361,26 +365,12 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
+          set -euo pipefail
+          export CCACHE_DIR="$HOME/.cache/ccache"
           mkdir -p .private/artifacts "$IOS_BUILD_LOG_DIR" "$IOS_DERIVED_DATA_PATH"
+          ccache --zero-stats || true
           bundle exec fastlane ios build_ipa
-
-      - name: Save SwiftPM cache
-        if: always()
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/Library/Caches/org.swift.swiftpm
-            ${{ runner.temp }}/ios-derived-data/SourcePackages
-          key: ios-spm-${{ runner.os }}-${{ steps.ios-cache.outputs.xcode_hash }}-${{ hashFiles('source/apps/mobile/ios/Podfile.lock') }}-${{ steps.ios-cache.outputs.run_suffix }}
-
-      - name: Save Xcode DerivedData cache
-        if: always()
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/ios-derived-data
-          key: ios-derived-data-${{ runner.os }}-${{ steps.ios-cache.outputs.xcode_hash }}-${{ hashFiles('source/bun.lock', 'source/apps/mobile/ios/Podfile.lock') }}-${{ steps.ios-cache.outputs.run_suffix }}
+          ccache --show-stats || true
 
       - name: Print iOS build logs on failure
         if: failure()
