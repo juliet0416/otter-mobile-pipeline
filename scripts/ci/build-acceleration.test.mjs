@@ -45,4 +45,5 @@ test('iOS 工作流按环境防抖、以 ccache 替代失效的 DerivedData 缓�
   assert.doesNotMatch(ios, /run_suffix/);
   assert.doesNotMatch(ios, /default:\s*'Mobile app build'/);
   assert.match(fastfile, /changelog != "Mobile app build"/);
+  assert.match(fastfile, /REACT_NATIVE_PATH=/);
 });
