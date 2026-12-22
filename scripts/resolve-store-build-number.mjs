@@ -259,9 +259,36 @@ async function fetchAllAppStoreConnectBuilds(fetchImpl, env) {
   return { data: builds };
 }
 
+/**
+ * 同一应用在 test 与 production 并发构建时，按 releaseEnv 划定互不重叠的构建号槽位，
+ * 避免两路并发查商店拿到相同构建号并在上传时撞车：
+ * - iOS（步长 2）：production 取偶数，test 取奇数
+ * - Android（每环境预留 3 连号容纳 CN APK[+0] / Global APK[+1] / AAB[+2]，周期 6）：
+ *   production 起始号对齐到 6k，test 起始号对齐到 6k + 3，再叠加 offset
+ */
+export function alignBuildNumberForReleaseEnv({
+  platform,
+  baseNumber,
+  offset = 0,
+  releaseEnv = 'production',
+}) {
+  if (platform === 'ios') {
+    const candidate = baseNumber + offset;
+    const wantEven = releaseEnv === 'production';
+    const isEven = candidate % 2 === 0;
+    return wantEven === isEven ? candidate : candidate + 1;
+  }
+
+  const stride = 6;
+  const targetRemainder = releaseEnv === 'test' ? 3 : 0;
+  const delta = (targetRemainder - (baseNumber % stride) + stride) % stride;
+  return baseNumber + delta + offset;
+}
+
 export async function resolveStoreBuildNumber({
   platform,
   offset = 0,
+  releaseEnv = null,
   env = process.env,
   fetchImpl = globalThis.fetch,
   logger = console,
@@ -274,13 +301,21 @@ export async function resolveStoreBuildNumber({
     const payload = env.STORE_ANDROID_TRACKS_JSON
       ? parseJson(env.STORE_ANDROID_TRACKS_JSON, 'STORE_ANDROID_TRACKS_JSON')
       : await fetchAndroidTracks(fetchImpl, env, logger);
-    return String(maxAndroidVersionCodeFromTracks(payload) + 1 + offset);
+    const baseNumber = maxAndroidVersionCodeFromTracks(payload) + 1;
+    const value = releaseEnv
+      ? alignBuildNumberForReleaseEnv({ platform, baseNumber, offset, releaseEnv })
+      : baseNumber + offset;
+    return String(value);
   }
 
   const payload = env.STORE_IOS_BUILDS_JSON
     ? parseJson(env.STORE_IOS_BUILDS_JSON, 'STORE_IOS_BUILDS_JSON')
     : await fetchAllAppStoreConnectBuilds(fetchImpl, env);
-  return String(maxIosBuildNumberFromBuilds(payload, logger) + 1 + offset);
+  const baseNumber = maxIosBuildNumberFromBuilds(payload, logger) + 1;
+  const value = releaseEnv
+    ? alignBuildNumberForReleaseEnv({ platform, baseNumber, offset, releaseEnv })
+    : baseNumber + offset;
+  return String(value);
 }
 
 async function main() {
@@ -292,7 +327,8 @@ async function main() {
     }
     const offset = parseNonNegativeInteger(process.env.MOBILE_BUILD_NUMBER_OFFSET, 'MOBILE_BUILD_NUMBER_OFFSET');
     const platform = process.env.MOBILE_PLATFORM?.trim() || 'android';
-    console.log(await resolveStoreBuildNumber({ platform, offset }));
+    const releaseEnv = process.env.MOBILE_RELEASE_ENV?.trim() || null;
+    console.log(await resolveStoreBuildNumber({ platform, offset, releaseEnv }));
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
   }

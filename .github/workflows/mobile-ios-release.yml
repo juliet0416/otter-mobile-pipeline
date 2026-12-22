@@ -58,7 +58,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-ios-${{ github.event.client_payload.ref || inputs.ref }}-${{ github.event.client_payload.target || inputs.target || 'production' }}-${{ github.event.client_payload.release_env || inputs.release_env || 'production' }}
+  group: mobile-ios-${{ github.event.client_payload.target || inputs.target || 'production' }}-${{ github.event.client_payload.release_env || inputs.release_env || 'production' }}
   cancel-in-progress: true
 
 env:

@@ -190,6 +190,7 @@ async function resolveBuildNumberForOffset(offset) {
       return await resolveStoreBuildNumber({
         platform,
         offset,
+        releaseEnv,
       });
     } catch (error) {
       fail(error instanceof Error ? error.message : String(error));

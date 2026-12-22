@@ -111,6 +111,55 @@ describe('resolve-mobile-release', () => {
     assert.equal(result.outputs.android_artifact_name, 'mobile-app-1.2.3-110-internal-android.aab');
   });
 
+  it('assigns disjoint Android versionCode slots for concurrent test and production releases', () => {
+    const tracks = JSON.stringify({
+      tracks: [{ track: 'production', releases: [{ versionCodes: ['157'] }] }],
+    });
+    const testCodes = ['0', '1', '2'].map((offset) => runResolve({
+      MOBILE_SOURCE_REF: 'mobile-v1.7.8',
+      MOBILE_TARGET: offset === '0' ? 'cn' : offset === '1' ? 'production' : 'internal',
+      MOBILE_ARTIFACT_TYPE: offset === '2' ? 'aab' : 'apk',
+      MOBILE_RELEASE_ENV: 'test',
+      MOBILE_BUILD_NUMBER_OFFSET: offset,
+      STORE_ANDROID_TRACKS_JSON: tracks,
+    }).outputs.build_number);
+    const prodCodes = ['0', '1', '2'].map((offset) => runResolve({
+      MOBILE_SOURCE_REF: 'mobile-v1.7.9',
+      MOBILE_TARGET: offset === '0' ? 'cn' : 'production',
+      MOBILE_ARTIFACT_TYPE: offset === '2' ? 'aab' : 'apk',
+      MOBILE_RELEASE_ENV: 'production',
+      MOBILE_BUILD_NUMBER_OFFSET: offset,
+      STORE_ANDROID_TRACKS_JSON: tracks,
+    }).outputs.build_number);
+
+    assert.deepEqual(testCodes, ['159', '160', '161']);
+    assert.deepEqual(prodCodes, ['162', '163', '164']);
+    assert.equal(new Set([...testCodes, ...prodCodes]).size, 6);
+  });
+
+  it('assigns disjoint iOS CFBundleVersion parity for concurrent test and production releases', () => {
+    const builds = JSON.stringify({
+      data: [{ attributes: { version: '124' } }],
+    });
+    const testBuild = runResolve({
+      MOBILE_PLATFORM: 'ios',
+      MOBILE_SOURCE_REF: 'mobile-v1.7.8',
+      MOBILE_TARGET: 'production',
+      MOBILE_RELEASE_ENV: 'test',
+      STORE_IOS_BUILDS_JSON: builds,
+    }).outputs.build_number;
+    const prodBuild = runResolve({
+      MOBILE_PLATFORM: 'ios',
+      MOBILE_SOURCE_REF: 'mobile-v1.7.9',
+      MOBILE_TARGET: 'production',
+      MOBILE_RELEASE_ENV: 'production',
+      STORE_IOS_BUILDS_JSON: builds,
+    }).outputs.build_number;
+
+    assert.equal(testBuild, '125');
+    assert.equal(prodBuild, '126');
+  });
+
   it('uses the OTA API origin for a standalone CN APK build', () => {
     const result = runResolve({
       MOBILE_PLATFORM: 'android',
