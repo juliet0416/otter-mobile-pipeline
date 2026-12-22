@@ -97,9 +97,10 @@ function resolveArtifactUrl(input, artifacts) {
     });
     if (apkArtifact?.r2PublicUrl) return apkArtifact.r2PublicUrl;
     if (input.version && input.buildNumber) {
+      const testSuffix = /-test-android\.apk$/i.test(artifactName) ? '_test' : '';
       const name = input.target === 'production'
-        ? `ottermind_Android_global_${input.version}-${input.buildNumber}.apk`
-        : `ottermind_Android_${input.version}-${input.buildNumber}.apk`;
+        ? `ottermind_Android_global_${input.version}-${input.buildNumber}${testSuffix}.apk`
+        : `ottermind_Android_${input.version}-${input.buildNumber}${testSuffix}.apk`;
       return `${APK_DOWNLOAD_BASE_URL}${name}`;
     }
     return '';

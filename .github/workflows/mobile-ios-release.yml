@@ -1,5 +1,5 @@
 name: Mobile iOS Release
-run-name: iOS ${{ github.event.client_payload.ref || inputs.ref }} (${{ github.event.client_payload.target || inputs.target || 'production' }})
+run-name: iOS ${{ github.event.client_payload.ref || inputs.ref }} (${{ github.event.client_payload.target || inputs.target || 'production' }}, ${{ github.event.client_payload.release_env || inputs.release_env || 'production' }})
 
 on:
   repository_dispatch:
@@ -16,6 +16,14 @@ on:
         type: choice
         options:
           - production
+      release_env:
+        description: 'Runtime backend environment baked into the app'
+        required: true
+        default: production
+        type: choice
+        options:
+          - production
+          - test
       version:
         description: 'Optional semver override, e.g. 1.0.3'
         required: false
@@ -50,7 +58,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-ios-${{ github.event.client_payload.ref || inputs.ref }}-${{ github.event.client_payload.target || inputs.target || 'production' }}
+  group: mobile-ios-${{ github.event.client_payload.ref || inputs.ref }}-${{ github.event.client_payload.target || inputs.target || 'production' }}-${{ github.event.client_payload.release_env || inputs.release_env || 'production' }}
   cancel-in-progress: true
 
 env:
@@ -59,6 +67,7 @@ env:
   MOBILE_PLATFORM: ios
   MOBILE_SOURCE_REF: ${{ github.event.client_payload.ref || github.event.client_payload.tag || inputs.ref }}
   MOBILE_TARGET: ${{ github.event.client_payload.target || inputs.target || 'production' }}
+  MOBILE_RELEASE_ENV: ${{ github.event.client_payload.release_env || inputs.release_env || 'production' }}
   MOBILE_VERSION: ${{ github.event.client_payload.version || inputs.version }}
   MOBILE_BUILD_NUMBER: ${{ github.event.client_payload.build_number || inputs.build_number }}
   MOBILE_BUILD_NUMBER_OFFSET: ${{ github.event.client_payload.build_number_offset || inputs.build_number_offset || '0' }}
@@ -80,6 +89,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       build_number: ${{ steps.resolve.outputs.build_number }}
       release_env: ${{ steps.resolve.outputs.release_env }}
+      expo_public_api_base_url: ${{ steps.resolve.outputs.expo_public_api_base_url }}
       prerelease: ${{ steps.resolve.outputs.prerelease }}
       submit_to_store: ${{ steps.resolve.outputs.submit_to_store }}
       upload_private_release: ${{ steps.resolve.outputs.upload_private_release }}
@@ -110,6 +120,7 @@ jobs:
       EXPO_NO_DOTENV: '1'
       EXPO_PUBLIC_APP_CHANNEL: production
       EXPO_PUBLIC_RELEASE_ENV: ${{ needs.prepare.outputs.release_env }}
+      EXPO_PUBLIC_API_BASE_URL: ${{ needs.prepare.outputs.expo_public_api_base_url }}
     steps:
       - name: Checkout pipeline repo
         uses: actions/checkout@v4
@@ -391,7 +402,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-build-logs-${{ needs.prepare.outputs.safe_ref }}-${{ needs.prepare.outputs.target }}
+          name: ios-build-logs-${{ needs.prepare.outputs.safe_ref }}-${{ needs.prepare.outputs.target }}-${{ needs.prepare.outputs.release_env }}
           path: |
             ${{ runner.temp }}/gym-logs
             ~/Library/Logs/gym

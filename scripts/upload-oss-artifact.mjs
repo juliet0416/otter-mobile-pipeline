@@ -122,9 +122,11 @@ async function main() {
   if (!source) fail('R2_SOURCE is required');
   const objectKey = process.env.R2_OBJECT_KEY;
   const latestObjectKey = process.env.R2_LATEST_OBJECT_KEY;
-  if (!objectKey || !latestObjectKey) fail('R2_OBJECT_KEY and R2_LATEST_OBJECT_KEY are required');
+  if (!objectKey) fail('R2_OBJECT_KEY is required');
   await uploadR2Object({ accessKeyId, accessKeySecret, accountId, bucket, cacheControl: 'public, max-age=31536000, immutable', objectKey, source });
-  await uploadR2Object({ accessKeyId, accessKeySecret, accountId, bucket, cacheControl: 'public, max-age=300, must-revalidate', objectKey: latestObjectKey, source });
+  if (latestObjectKey) {
+    await uploadR2Object({ accessKeyId, accessKeySecret, accountId, bucket, cacheControl: 'public, max-age=300, must-revalidate', objectKey: latestObjectKey, source });
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

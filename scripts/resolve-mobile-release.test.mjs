@@ -216,7 +216,7 @@ describe('resolve-mobile-release', () => {
     assert.match(result.stderr, /iOS releases only support target "production"/);
   });
 
-  it('rejects non-production release environments for iOS', () => {
+  it('supports test release environments for iOS with prerelease and -test artifact naming', () => {
     const result = runResolve({
       MOBILE_PLATFORM: 'ios',
       MOBILE_SOURCE_REF: 'mobile-v1.2.3',
@@ -225,8 +225,10 @@ describe('resolve-mobile-release', () => {
       MOBILE_BUILD_NUMBER: '109',
     });
 
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /iOS releases only support MOBILE_RELEASE_ENV=production/);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.outputs.release_env, 'test');
+    assert.equal(result.outputs.prerelease, 'true');
+    assert.equal(result.outputs.ios_artifact_name, 'mobile-app-1.2.3-109-production-test-ios.ipa');
   });
 
   it('auto resolves iOS CFBundleVersion from App Store Connect builds plus offset', () => {
@@ -303,9 +305,9 @@ describe('resolve-mobile-release', () => {
   });
 });
 
-//#region Global APK 发布边界
+//#region Global APK / Test 环境发布边界
 for (const batch of [false, true]) {
-  it(`rejects test backend for global APK, batch=${batch}`, () => {
+  it(`supports test backend for global APK with test.ottermind.ai and prerelease, batch=${batch}`, () => {
     const result = runResolve({
       MOBILE_SOURCE_REF: 'mobile-v1.4.3', MOBILE_BUILD_NUMBER: '150',
       MOBILE_TARGET: 'production', MOBILE_RELEASE_ENV: 'test',
@@ -313,8 +315,12 @@ for (const batch of [false, true]) {
         ? { MOBILE_RELEASE_ITEMS: JSON.stringify([{ target: 'production', artifact_type: 'apk' }]) }
         : { MOBILE_ARTIFACT_TYPE: 'apk' }),
     });
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /global APK requires MOBILE_RELEASE_ENV=production/);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.outputs.release_env, 'test');
+    assert.equal(result.outputs.prerelease, 'true');
+    assert.equal(result.outputs.expo_public_region, 'global');
+    assert.equal(result.outputs.expo_public_api_base_url, 'https://test.ottermind.ai');
+    assert.equal(result.outputs.android_artifact_name, 'mobile-app-1.4.3-150-production-test-android.apk');
   });
 
   it(`rejects submitting global APK to Google Play, batch=${batch}`, () => {

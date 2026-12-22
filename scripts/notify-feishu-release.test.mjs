@@ -145,6 +145,21 @@ describe('notify-feishu-release', () => {
     );
   });
 
+  test('appends _test suffix in the R2 fallback link for test APK artifacts', () => {
+    const payload = buildFeishuCardPayload({
+      artifactName: 'mobile-app-1.0.7-124-production-test-android.apk',
+      jobResults: ['success'],
+      platform: 'android',
+      target: 'production',
+      version: '1.0.7',
+      buildNumber: '124',
+    });
+    assert.match(
+      JSON.stringify(payload),
+      /https:\/\/cdn\.ottermind\.ai\/mobile\/appUpdate\/ottermind_Android_global_1\.0\.7-124_test\.apk/,
+    );
+  });
+
   test('links ios artifact to App Store Connect TestFlight', () => {
     const payload = buildFeishuCardPayload({
       artifactName: 'mobile-app-1.0.7-124-production-ios.ipa',

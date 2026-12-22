@@ -147,5 +147,34 @@ describe('resolve-r2-upload', () => {
       buildR2UploadName({ target: 'production', version: '1.0.1', buildNumber: '104' }),
       'ottermind_Android_global_1.0.1-104.apk',
     );
+    assert.equal(
+      buildR2UploadName({ target: 'production', version: '1.0.1', buildNumber: '104', releaseEnv: 'test' }),
+      'ottermind_Android_global_1.0.1-104_test.apk',
+    );
+  });
+
+  test('uploads test APK without overwriting the production latest pointer', () => {
+    const result = resolveR2Upload({
+      artifactName: 'mobile-app-1.0.3-130-production-test-android.apk',
+      artifactPath: '.private/artifacts/mobile-app-1.0.3-130-production-test-android.apk',
+      artifactType: 'apk',
+      accessKeyId: 'ak',
+      accessKeySecret: 'sk',
+      bucket: 'ottermind',
+      endpoint: 'https://account.r2.cloudflarestorage.com',
+      prefix: 'mobile/appUpdate',
+      publicBaseUrl: 'https://cdn.ottermind.ai',
+      releaseEnv: 'test',
+      target: 'production',
+      version: '1.0.3',
+      buildNumber: '130',
+    });
+
+    assert.equal(result.enabled, true);
+    assert.equal(result.uploadName, 'ottermind_Android_global_1.0.3-130_test.apk');
+    assert.equal(result.objectKey, 'mobile/appUpdate/ottermind_Android_global_1.0.3-130_test.apk');
+    assert.equal(result.latestObjectKey, '');
+    assert.equal(result.latestDestination, '');
+    assert.equal(result.latestPublicUrl, '');
   });
 });

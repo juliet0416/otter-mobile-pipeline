@@ -1,5 +1,5 @@
 name: Mobile Android Release
-run-name: Android ${{ github.event.client_payload.ref || inputs.ref }} (${{ github.event.client_payload.target || inputs.target || 'production' }}, ${{ github.event.client_payload.artifact_type || inputs.artifact_type || 'aab' }})
+run-name: Android ${{ github.event.client_payload.ref || inputs.ref }} (${{ github.event.client_payload.target || inputs.target || 'production' }}, ${{ github.event.client_payload.artifact_type || inputs.artifact_type || 'aab' }}, ${{ github.event.client_payload.release_env || inputs.release_env || 'production' }})
 
 on:
   repository_dispatch:
@@ -70,7 +70,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: mobile-android-${{ github.event.client_payload.ref || inputs.ref }}-${{ github.event.client_payload.target || inputs.target || 'production' }}-${{ github.event.client_payload.artifact_type || inputs.artifact_type || 'aab' }}
+  group: mobile-android-${{ github.event.client_payload.ref || inputs.ref }}-${{ github.event.client_payload.target || inputs.target || 'production' }}-${{ github.event.client_payload.artifact_type || inputs.artifact_type || 'aab' }}-${{ github.event.client_payload.release_env || inputs.release_env || 'production' }}
   cancel-in-progress: true
 
 env:
@@ -439,6 +439,7 @@ jobs:
           R2_ENDPOINT: https://${{ env.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
           R2_OBJECT_PREFIX: ${{ env.R2_OBJECT_PREFIX }}
           R2_PUBLIC_BASE_URL: ${{ env.R2_PUBLIC_BASE_URL }}
+          R2_RELEASE_ENV: ${{ matrix.release.release_env }}
           R2_TARGET: ${{ matrix.release.target }}
           R2_VERSION: ${{ matrix.release.version }}
         run: node scripts/resolve-oss-upload.mjs

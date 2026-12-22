@@ -112,13 +112,10 @@ function parseReleaseItems(raw) {
   return parsed;
 }
 
-function resolveReleaseEnv(platform) {
+function resolveReleaseEnv() {
   const value = readEnv('MOBILE_RELEASE_ENV', 'production');
   if (value !== 'test' && value !== 'production') {
     fail(`MOBILE_RELEASE_ENV must be test or production, got "${value}"`);
-  }
-  if (platform === 'ios' && value !== 'production') {
-    fail('iOS releases only support MOBILE_RELEASE_ENV=production.');
   }
   return value;
 }
@@ -171,7 +168,7 @@ if (platform === 'android') {
 }
 
 const version = parseVersion(sourceRef, readEnv('MOBILE_VERSION'));
-const releaseEnv = resolveReleaseEnv(platform);
+const releaseEnv = resolveReleaseEnv();
 const safeRef = sourceRef.replace(/^refs\/tags\//, '').replace(/[^A-Za-z0-9._-]+/g, '-');
 const clearCache = readBooleanEnv('CLEAR_CACHE', false);
 const uploadPrivateRelease = readBooleanEnv('UPLOAD_PRIVATE_RELEASE', true);
@@ -231,11 +228,13 @@ async function resolveItem(rawItem, index) {
     }
   }
 
-  //#region Global APK 正式环境
+  //#region Global APK / CN APK 环境后端
   const isGlobalApk = platform === 'android' && itemTarget === 'production' && itemArtifactType === 'apk';
-  if (isGlobalApk && releaseEnv !== 'production') {
-    fail('global APK requires MOBILE_RELEASE_ENV=production.');
-  }
+  const isTestEnv = releaseEnv === 'test';
+  const expoPublicRegion = isGlobalApk ? 'global' : itemConfig.region ?? '';
+  const expoPublicApiBaseUrl = isTestEnv
+    ? 'https://test.ottermind.ai'
+    : (isGlobalApk ? 'https://api.ottermind.ai' : itemConfig.apiBaseUrl ?? '');
   //#endregion
 
   const itemSubmitToStore = rawItem.submit === undefined
@@ -247,9 +246,10 @@ async function resolveItem(rawItem, index) {
 
   const itemOffset = parseBuildNumberOffset(String(rawItem.build_number_offset ?? readEnv('MOBILE_BUILD_NUMBER_OFFSET', '0')));
   const buildNumber = await resolveBuildNumberForOffset(itemOffset);
+  const envSuffix = isTestEnv ? '-test' : '';
   const artifactName = platform === 'android'
-    ? `${artifactPrefix}-${version}-${buildNumber}-${itemTarget}-android.${itemArtifactType}`
-    : `${artifactPrefix}-${version}-${buildNumber}-${itemTarget}-ios.ipa`;
+    ? `${artifactPrefix}-${version}-${buildNumber}-${itemTarget}${envSuffix}-android.${itemArtifactType}`
+    : `${artifactPrefix}-${version}-${buildNumber}-${itemTarget}${envSuffix}-ios.ipa`;
 
   return {
     source_ref: sourceRef,
@@ -260,11 +260,11 @@ async function resolveItem(rawItem, index) {
     build_number: buildNumber,
     build_number_offset: String(itemOffset),
     release_env: releaseEnv,
-    prerelease: itemConfig.prerelease,
+    prerelease: isTestEnv ? 'true' : itemConfig.prerelease,
     android_track: readEnv('ANDROID_PLAY_TRACK', itemConfig.androidTrack),
     android_release_status: readEnv('ANDROID_RELEASE_STATUS', itemConfig.androidReleaseStatus),
-    expo_public_region: isGlobalApk ? 'global' : itemConfig.region ?? '',
-    expo_public_api_base_url: isGlobalApk ? 'https://api.ottermind.ai' : itemConfig.apiBaseUrl ?? '',
+    expo_public_region: expoPublicRegion,
+    expo_public_api_base_url: expoPublicApiBaseUrl,
     clear_cache: String(clearCache),
     submit_to_store: String(itemSubmitToStore),
     upload_private_release: String(uploadPrivateRelease),

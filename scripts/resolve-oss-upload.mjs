@@ -11,10 +11,11 @@ function buildPublicUrl(baseUrl, objectKey) {
   return `${String(baseUrl).replace(/\/+$/g, '')}/${objectKey}`;
 }
 
-export function buildR2UploadName({ buildNumber, target, version }) {
+export function buildR2UploadName({ buildNumber, releaseEnv = 'production', target, version }) {
   if (!version || !buildNumber) return '';
   const prefix = target === 'production' ? 'ottermind_Android_global_' : 'ottermind_Android_';
-  return `${prefix}${version}-${buildNumber}.apk`;
+  const suffix = releaseEnv === 'test' ? '_test' : '';
+  return `${prefix}${version}-${buildNumber}${suffix}.apk`;
 }
 
 export function buildR2ObjectKey({ prefix, uploadName }) {
@@ -38,20 +39,27 @@ export function resolveR2Upload(input) {
     return { enabled: false, reason: 'R2 upload version or build number is missing' };
   }
 
-  const uploadName = buildR2UploadName({ buildNumber: input.buildNumber, target: input.target, version: input.version });
+  const isTestEnv = input.releaseEnv === 'test';
+  const uploadName = buildR2UploadName({
+    buildNumber: input.buildNumber,
+    releaseEnv: input.releaseEnv,
+    target: input.target,
+    version: input.version,
+  });
   const objectKey = buildR2ObjectKey({ prefix: input.prefix, uploadName });
   const latestName = input.target === 'production'
     ? 'ottermind_Android_global_latest.apk'
     : 'ottermind_Android_latest.apk';
-  const latestObjectKey = buildR2ObjectKey({ prefix: input.prefix, uploadName: latestName });
+  // 测试环境 APK 仅上传带 _test 后缀的版本化对象，绝不覆盖正式环境 latest 指针。
+  const latestObjectKey = isTestEnv ? '' : buildR2ObjectKey({ prefix: input.prefix, uploadName: latestName });
   return {
     bucket: input.bucket,
     destination: `r2://${input.bucket}/${objectKey}`,
     enabled: true,
     endpoint: input.endpoint,
-    latestDestination: `r2://${input.bucket}/${latestObjectKey}`,
+    latestDestination: latestObjectKey ? `r2://${input.bucket}/${latestObjectKey}` : '',
     latestObjectKey,
-    latestPublicUrl: buildPublicUrl(input.publicBaseUrl, latestObjectKey),
+    latestPublicUrl: latestObjectKey ? buildPublicUrl(input.publicBaseUrl, latestObjectKey) : '',
     objectKey,
     publicUrl: buildPublicUrl(input.publicBaseUrl, objectKey),
     source: input.artifactPath,
@@ -76,6 +84,7 @@ async function main() {
     endpoint: process.env.R2_ENDPOINT,
     prefix: process.env.R2_OBJECT_PREFIX,
     publicBaseUrl: process.env.R2_PUBLIC_BASE_URL,
+    releaseEnv: process.env.R2_RELEASE_ENV || 'production',
     target: process.env.R2_TARGET,
     version: process.env.R2_VERSION,
   });
