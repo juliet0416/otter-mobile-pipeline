@@ -20,7 +20,7 @@ test('Android 工作流按产物+环境防抖、ccache key 去逗号、启用缓
   assert.doesNotMatch(android, /group:\s*mobile-android-\$\{\{[^}]*ref/);
   assert.match(android, /cancel-in-progress:\s*true/);
   assert.match(android, /abis_key="\$\(printf '%s' "\$abis" \| tr ',' '-'\)"/);
-  assert.match(android, /android-ccache-v1-\$\{\{ runner\.os \}\}-\$\{\{ steps\.android-accel\.outputs\.abis_key \}\}-/);
+  assert.match(android, /android-ccache-v2-\$\{\{ runner\.os \}\}-\$\{\{ steps\.android-accel\.outputs\.cache_scope \}\}-\$\{\{ steps\.android-accel\.outputs\.abis_key \}\}-/);
   assert.match(android, /gradle\/actions\/setup-gradle@v4/);
   assert.match(android, /--init-script "\$GITHUB_WORKSPACE\/scripts\/ci\/gradle-speed\.init\.gradle"/);
   assert.match(android, /--build-cache --parallel/);
@@ -39,11 +39,13 @@ test('iOS 工作流按环境防抖、以 ccache 替代失效的 DerivedData 缓�
   assert.doesNotMatch(ios, /group:\s*mobile-ios-\$\{\{[^}]*ref/);
   assert.match(ios, /cancel-in-progress:\s*true/);
   assert.match(ios, /USE_CCACHE:\s*'1'/);
-  assert.match(ios, /ios-ccache-v1-/);
+  assert.match(ios, /path:\s*~\/Library\/Caches\/ccache/);
+  assert.match(ios, /ios-ccache-v2-/);
   assert.match(ios, /ios-pods-v2-/);
   assert.doesNotMatch(ios, /key:\s*ios-derived-data-/);
   assert.doesNotMatch(ios, /run_suffix/);
   assert.doesNotMatch(ios, /default:\s*'Mobile app build'/);
   assert.match(fastfile, /changelog != "Mobile app build"/);
   assert.match(fastfile, /REACT_NATIVE_PATH=/);
+  assert.match(fastfile, /CCACHE_CONFIGPATH=/);
 });

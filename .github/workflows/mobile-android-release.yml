@@ -217,6 +217,7 @@ jobs:
         id: android-accel
         env:
           ARTIFACT_TYPE: ${{ matrix.release.artifact_type }}
+          MATRIX_TARGET: ${{ matrix.release.target }}
         run: |
           set -euo pipefail
           if [ -n "${ANDROID_ARCHITECTURES_OVERRIDE:-}" ]; then
@@ -228,12 +229,17 @@ jobs:
           fi
           [[ "$abis" =~ ^[a-z0-9_,-]+$ ]] || { echo "Invalid android_architectures: $abis" >&2; exit 1; }
           abis_key="$(printf '%s' "$abis" | tr ',' '-')"
+          cache_scope="global"
+          if [ "${MATRIX_TARGET:-}" = "cn" ]; then
+            cache_scope="cn"
+          fi
           metro_dir=$(node -p "require('path').join(require('os').tmpdir(), 'metro-cache')")
           mkdir -p "$metro_dir" "$HOME/.cache/ccache"
           echo "abis=$abis" >> "$GITHUB_OUTPUT"
           echo "abis_key=$abis_key" >> "$GITHUB_OUTPUT"
+          echo "cache_scope=$cache_scope" >> "$GITHUB_OUTPUT"
           echo "metro_dir=$metro_dir" >> "$GITHUB_OUTPUT"
-          echo "[android-accel] artifact_type=$ARTIFACT_TYPE abis=$abis abis_key=$abis_key"
+          echo "[android-accel] artifact_type=$ARTIFACT_TYPE target=$MATRIX_TARGET cache_scope=$cache_scope abis=$abis abis_key=$abis_key"
 
       - name: Setup ccache for Android NDK
         id: ccache
@@ -253,10 +259,11 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ccache
-          key: android-ccache-v1-${{ runner.os }}-${{ steps.android-accel.outputs.abis_key }}-${{ hashFiles('source/bun.lock', 'source/apps/mobile/modules/**', 'source/apps/mobile/plugins/**') }}
+          key: android-ccache-v2-${{ runner.os }}-${{ steps.android-accel.outputs.cache_scope }}-${{ steps.android-accel.outputs.abis_key }}-${{ hashFiles('source/bun.lock', 'source/apps/mobile/modules/**', 'source/apps/mobile/plugins/**') }}
           restore-keys: |
-            android-ccache-v1-${{ runner.os }}-${{ steps.android-accel.outputs.abis_key }}-${{ hashFiles('source/bun.lock') }}-
-            android-ccache-v1-${{ runner.os }}-${{ steps.android-accel.outputs.abis_key }}-
+            android-ccache-v2-${{ runner.os }}-${{ steps.android-accel.outputs.cache_scope }}-${{ steps.android-accel.outputs.abis_key }}-${{ hashFiles('source/bun.lock') }}-
+            android-ccache-v2-${{ runner.os }}-${{ steps.android-accel.outputs.cache_scope }}-${{ steps.android-accel.outputs.abis_key }}-
+            android-ccache-v2-${{ runner.os }}-global-${{ steps.android-accel.outputs.abis_key }}-
 
       - name: Cache Metro transform cache
         if: needs.prepare.outputs.clear_cache != 'true'
