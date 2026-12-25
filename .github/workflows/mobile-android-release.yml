@@ -1,5 +1,9 @@
 name: Mobile Android Release
-run-name: Android ${{ github.event.client_payload.ref || inputs.ref }} (${{ github.event.client_payload.target || inputs.target || 'production' }}, ${{ github.event.client_payload.artifact_type || inputs.artifact_type || 'aab' }}, ${{ github.event.client_payload.release_env || inputs.release_env || 'production' }})
+run-name: >-
+  Android ·
+  ${{ ((github.event.client_payload.artifact_type || inputs.artifact_type || 'aab') == 'apk' && (((github.event.client_payload.target || inputs.target || 'production') == 'cn' && 'CN APK') || 'Global APK')) || ((github.event.client_payload.target || inputs.target || 'production') == 'internal' && 'Play Internal AAB') || ((github.event.client_payload.target || inputs.target || 'production') == 'external' && 'Play External AAB') || 'Play Prod AAB' }} ·
+  ${{ ((github.event.client_payload.release_env || inputs.release_env || 'production') == 'test' && '测试服') || '正式服' }} ·
+  ${{ github.event.client_payload.ref || inputs.ref }}
 
 on:
   repository_dispatch:

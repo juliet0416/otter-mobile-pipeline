@@ -1,5 +1,9 @@
 name: Mobile iOS Release
-run-name: iOS ${{ github.event.client_payload.ref || inputs.ref }} (${{ github.event.client_payload.target || inputs.target || 'production' }}, ${{ github.event.client_payload.release_env || inputs.release_env || 'production' }})
+run-name: >-
+  iOS ·
+  ${{ ((github.event.client_payload.submit == true || github.event.client_payload.submit == 'true' || inputs.submit == true) && 'TestFlight') || 'IPA' }} ·
+  ${{ ((github.event.client_payload.release_env || inputs.release_env || 'production') == 'test' && '测试服') || '正式服' }} ·
+  ${{ github.event.client_payload.ref || github.event.client_payload.tag || inputs.ref }}
 
 on:
   repository_dispatch:
